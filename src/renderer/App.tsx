@@ -1,0 +1,89 @@
+import React, { useState, useEffect } from 'react';
+import { useStore } from './store';
+import { TitleBar } from './components/TitleBar';
+import { Sidebar } from './components/Sidebar';
+import { ClipboardList } from './components/ClipboardList';
+import { AIPanel } from './components/AIPanel';
+import { TemplatePanel } from './components/TemplatePanel';
+import { SettingsPanel } from './components/SettingsPanel';
+import { SearchBar } from './components/SearchBar';
+import { Toaster } from './components/Toaster';
+
+type Page = 'history' | 'favorites' | 'templates' | 'settings';
+
+export default function App() {
+  const [currentPage, setCurrentPage] = useState<Page>('history');
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [showAIPanel, setShowAIPanel] = useState(false);
+  const { loadHistory, loadSettings, theme } = useStore();
+
+  useEffect(() => {
+    loadHistory();
+    loadSettings();
+
+    // Listen for navigation events from main process
+    window.electronAPI?.onNavigate((page: string) => {
+      if (page === 'settings') {
+        setCurrentPage('settings');
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    // Apply theme
+    if (theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [theme]);
+
+  const handleItemSelect = (id: string) => {
+    setSelectedItemId(id);
+    setShowAIPanel(true);
+  };
+
+  const renderContent = () => {
+    switch (currentPage) {
+      case 'history':
+      case 'favorites':
+        return (
+          <div className="flex flex-1 overflow-hidden">
+            <div className={`flex-1 flex flex-col overflow-hidden ${showAIPanel ? 'w-1/2' : 'w-full'}`}>
+              <SearchBar />
+              <ClipboardList
+                mode={currentPage}
+                onItemSelect={handleItemSelect}
+                selectedId={selectedItemId}
+              />
+            </div>
+            {showAIPanel && selectedItemId && (
+              <AIPanel
+                itemId={selectedItemId}
+                onClose={() => setShowAIPanel(false)}
+              />
+            )}
+          </div>
+        );
+      case 'templates':
+        return <TemplatePanel />;
+      case 'settings':
+        return <SettingsPanel />;
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="h-full flex flex-col bg-white dark:bg-gray-900 rounded-lg shadow-2xl overflow-hidden border border-gray-200 dark:border-gray-700">
+      <TitleBar />
+      <div className="flex flex-1 overflow-hidden">
+        <Sidebar currentPage={currentPage} onPageChange={setCurrentPage} />
+        <main className="flex-1 flex flex-col overflow-hidden">
+          {renderContent()}
+        </main>
+      </div>
+      <Toaster />
+    </div>
+  );
+}
