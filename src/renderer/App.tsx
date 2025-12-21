@@ -8,8 +8,11 @@ import { TemplatePanel } from './components/TemplatePanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SearchBar } from './components/SearchBar';
 import { Toaster } from './components/Toaster';
+import { PipelinePanel } from './components/PipelinePanel';
+import { AnalyticsPanel } from './components/AnalyticsPanel';
+import { SecurityPanel } from './components/SecurityPanel';
 
-type Page = 'history' | 'favorites' | 'templates' | 'settings';
+type Page = 'history' | 'favorites' | 'templates' | 'pipelines' | 'analytics' | 'security' | 'settings';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>('history');
@@ -67,6 +70,12 @@ export default function App() {
         );
       case 'templates':
         return <TemplatePanel />;
+      case 'pipelines':
+        return <PipelinePanel />;
+      case 'analytics':
+        return <AnalyticsPanel />;
+      case 'security':
+        return <SecurityPanel />;
       case 'settings':
         return <SettingsPanel />;
       default:

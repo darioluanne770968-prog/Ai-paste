@@ -1,8 +1,8 @@
 import React from 'react';
-import { History, Star, FileText, Settings, Trash2 } from 'lucide-react';
+import { History, Star, FileText, Settings, Trash2, Workflow, BarChart3, Shield } from 'lucide-react';
 import { useStore } from '../store';
 
-type Page = 'history' | 'favorites' | 'templates' | 'settings';
+type Page = 'history' | 'favorites' | 'templates' | 'pipelines' | 'analytics' | 'security' | 'settings';
 
 interface SidebarProps {
   currentPage: Page;
@@ -16,6 +16,9 @@ export function Sidebar({ currentPage, onPageChange }: SidebarProps) {
     { id: 'history' as Page, icon: History, label: 'History', count: history.length },
     { id: 'favorites' as Page, icon: Star, label: 'Favorites', count: history.filter(i => i.isFavorite).length },
     { id: 'templates' as Page, icon: FileText, label: 'Templates' },
+    { id: 'pipelines' as Page, icon: Workflow, label: 'Pipelines' },
+    { id: 'analytics' as Page, icon: BarChart3, label: 'Analytics' },
+    { id: 'security' as Page, icon: Shield, label: 'Security' },
     { id: 'settings' as Page, icon: Settings, label: 'Settings' },
   ];
 
