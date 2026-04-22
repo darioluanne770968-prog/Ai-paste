@@ -1,5 +1,5 @@
-import React from 'react';
-import { Star, Trash2, Copy, Code, Link, Image, FileText, MoreVertical } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { Star, Trash2, Copy, Code, Link, Image, FileText, Globe } from 'lucide-react';
 import { useStore, ClipboardItem } from '../store';
 
 interface ClipboardListProps {
@@ -8,8 +8,42 @@ interface ClipboardListProps {
   selectedId: string | null;
 }
 
+const CATEGORY_COLORS: Record<string, string> = {
+  code: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
+  link: 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
+  email: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300',
+  json: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
+  markdown: 'bg-pink-100 text-pink-700 dark:bg-pink-900 dark:text-pink-300',
+  phone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900 dark:text-cyan-300',
+  address: 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300',
+  credential: 'bg-red-200 text-red-800 dark:bg-red-950 dark:text-red-400',
+  command: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300',
+  sql: 'bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-300',
+  text: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400',
+};
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  zh: '中文',
+  ja: '日本語',
+  ko: '한국어',
+};
+
 export function ClipboardList({ mode, onItemSelect, selectedId }: ClipboardListProps) {
-  const { filteredHistory, addToFavorites, removeFromFavorites, deleteItem, copyToClipboard } = useStore();
+  const { filteredHistory, addToFavorites, removeFromFavorites, deleteItem, copyToClipboard, categories, loadCategories, categorizeItem } = useStore();
+
+  useEffect(() => {
+    loadCategories();
+  }, []);
+
+  // Auto-categorize items that don't have categories
+  useEffect(() => {
+    filteredHistory.forEach(item => {
+      if (!item.categories || item.categories.length === 0) {
+        categorizeItem(item.id);
+      }
+    });
+  }, [filteredHistory.length]);
 
   const items = mode === 'favorites'
     ? filteredHistory.filter(item => item.isFavorite)
@@ -109,7 +143,7 @@ export function ClipboardList({ mode, onItemSelect, selectedId }: ClipboardListP
                 </p>
               )}
 
-              <div className="flex items-center gap-2 mt-1.5">
+              <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                 <span className="text-xs text-gray-400">{formatTime(item.timestamp)}</span>
                 {item.usageCount > 1 && (
                   <span className="text-xs text-gray-400">• Used {item.usageCount}x</span>
@@ -117,6 +151,20 @@ export function ClipboardList({ mode, onItemSelect, selectedId }: ClipboardListP
                 <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 capitalize">
                   {item.type}
                 </span>
+                {item.categories?.slice(0, 2).map(cat => (
+                  <span
+                    key={cat}
+                    className={`text-xs px-1.5 py-0.5 rounded capitalize ${CATEGORY_COLORS[cat] || CATEGORY_COLORS.text}`}
+                  >
+                    {cat}
+                  </span>
+                ))}
+                {item.detectedLanguage && item.detectedLanguage.confidence > 0.5 && (
+                  <span className="text-xs text-gray-400 flex items-center gap-0.5">
+                    <Globe className="w-3 h-3" />
+                    {LANGUAGE_NAMES[item.detectedLanguage.language] || item.detectedLanguage.language}
+                  </span>
+                )}
               </div>
             </div>
 

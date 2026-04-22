@@ -181,4 +181,38 @@ export class AIService {
 
     return this.callAI(prompt, 'You are an editor. Combine content naturally, removing redundancy and improving flow.');
   }
+
+  async continueWriting(text: string, length: 'short' | 'medium' | 'long' = 'medium'): Promise<string> {
+    const lengthGuide = {
+      short: '1-2 sentences',
+      medium: '1-2 paragraphs',
+      long: '3-4 paragraphs',
+    };
+
+    const prompt = `Continue writing the following text naturally. Add approximately ${lengthGuide[length]} of new content that flows seamlessly from the original. Only output the continuation, not the original text:\n\n${text}`;
+
+    return this.callAI(prompt, 'You are a skilled writer. Continue the text in the same style, tone, and context as the original.');
+  }
+
+  async expandBulletPoints(text: string): Promise<string> {
+    const prompt = `Expand the following bullet points or short notes into detailed, well-written paragraphs. Maintain the structure but add depth and context:\n\n${text}`;
+
+    return this.callAI(prompt, 'You are a content writer. Transform brief notes into comprehensive, engaging content.');
+  }
+
+  async categorizeContent(text: string): Promise<string[]> {
+    const prompt = `Analyze the following content and categorize it. Return ONLY a JSON array of category strings (e.g., ["code", "javascript", "utility"]).
+Categories can include: code, text, email, link, json, markdown, command, sql, credential, phone, address, or custom descriptive categories.
+
+Content:
+${text.substring(0, 1000)}`;
+
+    try {
+      const result = await this.callAI(prompt, 'You are a content classifier. Output only a valid JSON array of category strings.');
+      const cleaned = result.replace(/```json\n?|\n?```/g, '').trim();
+      return JSON.parse(cleaned);
+    } catch {
+      return ['text'];
+    }
+  }
 }

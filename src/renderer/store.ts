@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getAPI, isElectron, apiClient } from './api-client';
 
 export interface ClipboardItem {
   id: string;
@@ -10,6 +11,16 @@ export interface ClipboardItem {
   isFavorite: boolean;
   usageCount: number;
   tags?: string[];
+  categories?: string[];
+  detectedLanguage?: { language: string; confidence: number };
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  isBuiltIn: boolean;
 }
 
 export interface Template {
@@ -48,6 +59,10 @@ interface AppState {
   // Templates
   templates: Template[];
 
+  // Categories
+  categories: Category[];
+  selectedCategory: string | null;
+
   // Settings
   settings: Settings;
   theme: string;
@@ -71,6 +86,11 @@ interface AppState {
   saveTemplate: (template: Template) => Promise<void>;
   deleteTemplate: (id: string) => Promise<void>;
 
+  // Categories
+  loadCategories: () => Promise<void>;
+  setSelectedCategory: (category: string | null) => void;
+  categorizeItem: (id: string) => Promise<void>;
+
   // Settings
   saveSettings: (settings: Settings) => Promise<void>;
 
@@ -85,6 +105,8 @@ export const useStore = create<AppState>((set, get) => ({
   searchQuery: '',
   filteredHistory: [],
   templates: [],
+  categories: [],
+  selectedCategory: null,
   settings: {
     shortcut: 'CommandOrControl+Shift+V',
     maxHistoryItems: 100,
@@ -102,7 +124,8 @@ export const useStore = create<AppState>((set, get) => ({
   loadHistory: async () => {
     set({ isLoading: true });
     try {
-      const history = await window.electronAPI?.getClipboardHistory() || [];
+      const api = getAPI();
+      const history = await api?.getClipboardHistory() || [];
       set({ history, filteredHistory: history });
     } finally {
       set({ isLoading: false });
@@ -111,7 +134,8 @@ export const useStore = create<AppState>((set, get) => ({
 
   loadSettings: async () => {
     try {
-      const settings = await window.electronAPI?.getSettings() || get().settings;
+      const api = getAPI();
+      const settings = await api?.getSettings() || get().settings;
       set({ settings, theme: settings.theme });
     } catch (error) {
       console.error('Failed to load settings:', error);
@@ -130,7 +154,8 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   addToFavorites: async (id: string) => {
-    await window.electronAPI?.addToFavorites(id);
+    const api = getAPI();
+    await api?.addToFavorites(id);
     const { history } = get();
     const updated = history.map(item =>
       item.id === id ? { ...item, isFavorite: true } : item
@@ -140,7 +165,8 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   removeFromFavorites: async (id: string) => {
-    await window.electronAPI?.removeFromFavorites(id);
+    const api = getAPI();
+    await api?.removeFromFavorites(id);
     const { history } = get();
     const updated = history.map(item =>
       item.id === id ? { ...item, isFavorite: false } : item
@@ -150,7 +176,8 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   deleteItem: async (id: string) => {
-    await window.electronAPI?.deleteItem(id);
+    const api = getAPI();
+    await api?.deleteItem(id);
     const { history } = get();
     const updated = history.filter(item => item.id !== id);
     set({ history: updated, filteredHistory: updated });
@@ -158,7 +185,8 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   clearHistory: async () => {
-    await window.electronAPI?.clearHistory();
+    const api = getAPI();
+    await api?.clearHistory();
     const { history } = get();
     const favorites = history.filter(item => item.isFavorite);
     set({ history: favorites, filteredHistory: favorites });
@@ -166,14 +194,16 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   copyToClipboard: async (content: string) => {
-    await window.electronAPI?.copyToClipboard(content);
+    const api = getAPI();
+    await api?.copyToClipboard(content);
     get().addToast('Copied to clipboard', 'success');
   },
 
   // Templates
   loadTemplates: async () => {
     try {
-      const templates = await window.electronAPI?.getTemplates() || [];
+      const api = getAPI();
+      const templates = await api?.getTemplates() || [];
       set({ templates });
     } catch (error) {
       console.error('Failed to load templates:', error);
@@ -181,21 +211,71 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   saveTemplate: async (template: Template) => {
-    await window.electronAPI?.saveTemplate(template);
+    const api = getAPI();
+    await api?.saveTemplate(template);
     await get().loadTemplates();
     get().addToast('Template saved', 'success');
   },
 
   deleteTemplate: async (id: string) => {
-    await window.electronAPI?.deleteTemplate(id);
+    const api = getAPI();
+    await api?.deleteTemplate(id);
     const { templates } = get();
     set({ templates: templates.filter(t => t.id !== id) });
     get().addToast('Template deleted', 'info');
   },
 
+  // Categories
+  loadCategories: async () => {
+    try {
+      const api = getAPI();
+      const categories = await api?.getCategories() || [];
+      set({ categories });
+    } catch (error) {
+      console.error('Failed to load categories:', error);
+    }
+  },
+
+  setSelectedCategory: (category: string | null) => {
+    const { history, searchQuery } = get();
+    let filtered = history;
+
+    if (category) {
+      filtered = history.filter(item => item.categories?.includes(category));
+    }
+
+    if (searchQuery) {
+      filtered = filtered.filter(item =>
+        item.content.toLowerCase().includes(searchQuery.toLowerCase())
+      );
+    }
+
+    set({ selectedCategory: category, filteredHistory: filtered });
+  },
+
+  categorizeItem: async (id: string) => {
+    const { history } = get();
+    const item = history.find(i => i.id === id);
+    if (!item) return;
+
+    try {
+      const api = getAPI();
+      const categories = await api?.categorizeContent(item.content) || [];
+      const language = await api?.detectLanguage(item.content);
+
+      const updated = history.map(i =>
+        i.id === id ? { ...i, categories, detectedLanguage: language } : i
+      );
+      set({ history: updated, filteredHistory: updated });
+    } catch (error) {
+      console.error('Failed to categorize item:', error);
+    }
+  },
+
   // Settings
   saveSettings: async (settings: Settings) => {
-    await window.electronAPI?.saveSettings(settings);
+    const api = getAPI();
+    await api?.saveSettings(settings);
     set({ settings, theme: settings.theme });
     get().addToast('Settings saved', 'success');
   },
@@ -214,14 +294,50 @@ export const useStore = create<AppState>((set, get) => ({
   },
 }));
 
-// Listen for new clipboard items
-window.electronAPI?.onNewClipboardItem((item: ClipboardItem) => {
-  const { history, searchQuery } = useStore.getState();
-  const updated = [item, ...history.filter(i => i.id !== item.id)];
-  useStore.setState({
-    history: updated,
-    filteredHistory: searchQuery
-      ? updated.filter(i => i.content.toLowerCase().includes(searchQuery.toLowerCase()))
-      : updated,
+// Listen for new clipboard items (Electron mode)
+if (isElectron()) {
+  window.electronAPI?.onNewClipboardItem((item: ClipboardItem) => {
+    const { history, searchQuery } = useStore.getState();
+    const updated = [item, ...history.filter(i => i.id !== item.id)];
+    useStore.setState({
+      history: updated,
+      filteredHistory: searchQuery
+        ? updated.filter(i => i.content.toLowerCase().includes(searchQuery.toLowerCase()))
+        : updated,
+    });
   });
-});
+} else {
+  // Web mode: Poll for updates every 2 seconds
+  let lastHistoryLength = 0;
+
+  const pollClipboard = async () => {
+    try {
+      const isConnected = await apiClient.ping();
+      if (isConnected) {
+        const history = await apiClient.getClipboardHistory();
+        const currentState = useStore.getState();
+
+        // Only update if history has changed
+        if (history.length !== lastHistoryLength ||
+            (history[0]?.id !== currentState.history[0]?.id)) {
+          lastHistoryLength = history.length;
+          useStore.setState({
+            history,
+            filteredHistory: currentState.searchQuery
+              ? history.filter((i: ClipboardItem) =>
+                  i.content.toLowerCase().includes(currentState.searchQuery.toLowerCase()))
+              : history,
+          });
+        }
+      }
+    } catch (error) {
+      // Desktop app might not be running
+      console.debug('API server not available');
+    }
+  };
+
+  // Start polling
+  setInterval(pollClipboard, 2000);
+  // Initial load
+  pollClipboard();
+}

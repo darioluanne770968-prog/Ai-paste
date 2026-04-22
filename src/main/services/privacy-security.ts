@@ -300,7 +300,7 @@ export class PrivacySecurityService {
       }),
     });
 
-    const data = await response.json();
+    const data = await response.json() as { response: string };
     return data.response;
   }
 
@@ -320,8 +320,8 @@ export class PrivacySecurityService {
 
     try {
       const response = await fetch(`${this.config.localAIEndpoint}/api/tags`);
-      const data = await response.json();
-      return data.models?.map((m: any) => m.name) || [];
+      const data = await response.json() as { models?: Array<{ name: string }> };
+      return data.models?.map((m) => m.name) || [];
     } catch {
       return [];
     }

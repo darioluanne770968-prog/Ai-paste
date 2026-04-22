@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Save, Upload, Download, Key, Keyboard, Moon, Sun, Monitor, Cloud, CloudOff } from 'lucide-react';
 import { useStore, Settings } from '../store';
+import { LicenseSettings } from './LicenseSettings';
 
 export function SettingsPanel() {
   const { settings, saveSettings, addToast } = useStore();
@@ -45,6 +46,8 @@ export function SettingsPanel() {
       <h2 className="text-xl font-semibold text-gray-800 dark:text-white mb-6">Settings</h2>
 
       <div className="space-y-6 max-w-2xl">
+        {/* License */}
+        <LicenseSettings />
         {/* Appearance */}
         <section>
           <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3 flex items-center gap-2">

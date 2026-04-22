@@ -4,6 +4,14 @@ import Store from 'electron-store';
 import { ClipboardManager } from './clipboard-manager';
 import { AIService } from './ai-service';
 import { SyncService } from './sync-service';
+import { PipelineService, Pipeline, PipelineStep } from './services/pipeline';
+import { AutomationRuleEngine, AutomationRule, RuleContext } from './services/automation-rules';
+import { AppIntegrationService, WebhookConfig, IntegrationConfig } from './services/app-integration';
+import { SmartCategoryService, Category } from './services/smart-categories';
+import { MultiClipboardService } from './services/multi-clipboard';
+import { ChainPasteService } from './services/chain-paste';
+import { APIServer } from './services/api-server';
+import { LicenseService } from './services/license-service';
 
 const store = new Store();
 let mainWindow: BrowserWindow | null = null;
@@ -11,6 +19,14 @@ let tray: Tray | null = null;
 let clipboardManager: ClipboardManager;
 let aiService: AIService;
 let syncService: SyncService;
+let pipelineService: PipelineService;
+let automationEngine: AutomationRuleEngine;
+let appIntegrationService: AppIntegrationService;
+let smartCategoryService: SmartCategoryService;
+let multiClipboardService: MultiClipboardService;
+let chainPasteService: ChainPasteService;
+let apiServer: APIServer;
+let licenseService: LicenseService;
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
@@ -34,7 +50,7 @@ function createWindow() {
 
   if (isDev) {
     mainWindow.loadURL('http://localhost:5173');
-    mainWindow.webContents.openDevTools({ mode: 'detach' });
+    // mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
@@ -190,6 +206,45 @@ function setupIPC() {
     return aiService.convertStyle(text, style);
   });
 
+  ipcMain.handle('ai-continue-writing', async (_, text: string, length: 'short' | 'medium' | 'long') => {
+    return aiService.continueWriting(text, length);
+  });
+
+  ipcMain.handle('ai-expand-bullet-points', async (_, text: string) => {
+    return aiService.expandBulletPoints(text);
+  });
+
+  ipcMain.handle('ai-categorize', async (_, text: string) => {
+    return aiService.categorizeContent(text);
+  });
+
+  // Smart Categories
+  ipcMain.handle('get-categories', () => {
+    return smartCategoryService.getAllCategories();
+  });
+
+  ipcMain.handle('categorize-content', (_, content: string) => {
+    return smartCategoryService.categorize(content);
+  });
+
+  ipcMain.handle('suggest-category', (_, content: string) => {
+    return smartCategoryService.suggestCategory(content);
+  });
+
+  ipcMain.handle('detect-language', (_, content: string) => {
+    return smartCategoryService.detectLanguage(content);
+  });
+
+  ipcMain.handle('add-custom-category', (_, category: Category) => {
+    smartCategoryService.addCategory(category);
+    return smartCategoryService.getAllCategories();
+  });
+
+  ipcMain.handle('remove-custom-category', (_, id: string) => {
+    const result = smartCategoryService.removeCategory(id);
+    return { success: result, categories: smartCategoryService.getAllCategories() };
+  });
+
   // Template operations
   ipcMain.handle('get-templates', () => {
     return store.get('templates', []);
@@ -224,6 +279,164 @@ function setupIPC() {
     content = content.replace(/\{\{time\}\}/g, new Date().toLocaleTimeString());
     content = content.replace(/\{\{datetime\}\}/g, new Date().toLocaleString());
     return content;
+  });
+
+  // Pipelines
+  ipcMain.handle('get-pipelines', () => {
+    return pipelineService.getAllPipelines();
+  });
+
+  ipcMain.handle('save-pipeline', (_, pipeline: Pipeline) => {
+    pipelineService.addPipeline(pipeline);
+    // Persist to store
+    const allPipelines = pipelineService.getAllPipelines();
+    store.set('pipelines', allPipelines);
+    return pipeline;
+  });
+
+  ipcMain.handle('delete-pipeline', (_, id: string) => {
+    const result = pipelineService.deletePipeline(id);
+    // Persist to store
+    const allPipelines = pipelineService.getAllPipelines();
+    store.set('pipelines', allPipelines);
+    return result;
+  });
+
+  ipcMain.handle('run-pipeline', async (_, id: string, input: string) => {
+    try {
+      const result = await pipelineService.execute(id, input);
+      return result;
+    } catch (error) {
+      return { error: String(error), output: input };
+    }
+  });
+
+  ipcMain.handle('test-pipeline-step', async (_, step: PipelineStep, input: string) => {
+    try {
+      const tempPipeline: Pipeline = {
+        id: 'temp',
+        name: 'temp',
+        steps: [step],
+        isActive: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      const result = await pipelineService.runPipeline(tempPipeline, input);
+      return result;
+    } catch (error) {
+      return { error: String(error), output: input };
+    }
+  });
+
+  // Automation Rules
+  ipcMain.handle('get-automation-rules', () => {
+    return automationEngine.getAllRules();
+  });
+
+  ipcMain.handle('save-automation-rule', (_, rule: AutomationRule) => {
+    automationEngine.addRule(rule);
+    // Persist to store
+    const allRules = automationEngine.getAllRules();
+    store.set('automationRules', allRules);
+    return rule;
+  });
+
+  ipcMain.handle('delete-automation-rule', (_, id: string) => {
+    const result = automationEngine.deleteRule(id);
+    // Persist to store
+    const allRules = automationEngine.getAllRules();
+    store.set('automationRules', allRules);
+    return result;
+  });
+
+  ipcMain.handle('toggle-automation-rule', (_, id: string, enabled: boolean) => {
+    const result = automationEngine.updateRule(id, { enabled });
+    // Persist to store
+    const allRules = automationEngine.getAllRules();
+    store.set('automationRules', allRules);
+    return result;
+  });
+
+  ipcMain.handle('test-automation-rule', async (_, id: string, content: string) => {
+    const rule = automationEngine.getRule(id);
+    if (!rule) return { error: 'Rule not found' };
+
+    const context: RuleContext = {
+      content,
+      type: 'text',
+      timestamp: Date.now(),
+      metadata: {},
+    };
+
+    try {
+      const results = await automationEngine.evaluate(context);
+      return results.find(r => r.rule.id === id) || { success: false, error: 'Rule did not match' };
+    } catch (error) {
+      return { error: String(error) };
+    }
+  });
+
+  // Integrations
+  ipcMain.handle('get-integrations', () => {
+    return appIntegrationService.getIntegrationConfig();
+  });
+
+  ipcMain.handle('save-integrations', (_, config: IntegrationConfig) => {
+    appIntegrationService.setIntegrationConfig(config);
+    store.set('integrations', config);
+    return config;
+  });
+
+  ipcMain.handle('test-integration', async (_, type: string) => {
+    try {
+      if (type === 'notion') {
+        const result = await appIntegrationService.saveToNotion('Test from AI Paste');
+        return { success: result };
+      }
+      if (type === 'obsidian') {
+        const result = await appIntegrationService.saveToObsidian('Test from AI Paste', 'Test');
+        return { success: result };
+      }
+      return { success: false, error: 'Unknown integration type' };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('quick-save', async (_, content: string, target: string) => {
+    return appIntegrationService.quickSave(content, target as 'notion' | 'obsidian');
+  });
+
+  // Webhooks
+  ipcMain.handle('get-webhooks', () => {
+    return appIntegrationService.getWebhooks();
+  });
+
+  ipcMain.handle('save-webhook', (_, webhook: WebhookConfig) => {
+    appIntegrationService.addWebhook(webhook);
+    const allWebhooks = appIntegrationService.getWebhooks();
+    store.set('webhooks', allWebhooks);
+    return webhook;
+  });
+
+  ipcMain.handle('delete-webhook', (_, id: string) => {
+    const result = appIntegrationService.removeWebhook(id);
+    const allWebhooks = appIntegrationService.getWebhooks();
+    store.set('webhooks', allWebhooks);
+    return result;
+  });
+
+  ipcMain.handle('test-webhook', async (_, id: string) => {
+    const webhooks = appIntegrationService.getWebhooks();
+    const webhook = webhooks.find(w => w.id === id);
+    if (!webhook) return { success: false, error: 'Webhook not found' };
+
+    try {
+      await appIntegrationService.triggerWebhooks('copy', { content: 'Test from AI Paste', timestamp: Date.now() });
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
   });
 
   // OCR
@@ -277,13 +490,160 @@ function setupIPC() {
   ipcMain.handle('open-external', (_, url: string) => {
     shell.openExternal(url);
   });
+
+  // Multi-Clipboard
+  ipcMain.handle('get-multi-clipboard-slots', () => {
+    return multiClipboardService.getAllSlots();
+  });
+
+  ipcMain.handle('set-multi-clipboard-slot', (_, slotId: number, content: string, type: 'text' | 'image' = 'text', label?: string) => {
+    return multiClipboardService.setSlot(slotId, content, type, label);
+  });
+
+  ipcMain.handle('get-multi-clipboard-slot', (_, slotId: number) => {
+    return multiClipboardService.getSlot(slotId);
+  });
+
+  ipcMain.handle('clear-multi-clipboard-slot', (_, slotId: number) => {
+    return multiClipboardService.clearSlot(slotId);
+  });
+
+  // Chain Paste
+  ipcMain.handle('get-chains', () => {
+    return chainPasteService.getAllChains();
+  });
+
+  ipcMain.handle('create-chain', (_, name: string, contents: string[], separator: string) => {
+    const chain = chainPasteService.createChain(name, contents, separator);
+    // Persist to store
+    store.set('chains', chainPasteService.getAllChains());
+    return chain;
+  });
+
+  ipcMain.handle('delete-chain', (_, chainId: string) => {
+    const result = chainPasteService.deleteChain(chainId);
+    store.set('chains', chainPasteService.getAllChains());
+    return result;
+  });
+
+  ipcMain.handle('start-chain', (_, chainId: string) => {
+    return chainPasteService.startChain(chainId);
+  });
+
+  ipcMain.handle('stop-chain', () => {
+    chainPasteService.stopChain();
+    return true;
+  });
+
+  ipcMain.handle('get-next-chain-item', () => {
+    return chainPasteService.getNextItem();
+  });
+
+  ipcMain.handle('get-chain-as-string', (_, chainId: string) => {
+    return chainPasteService.getChainAsString(chainId);
+  });
+
+  // License operations
+  ipcMain.handle('get-license-info', () => {
+    return licenseService.getLicenseInfo();
+  });
+
+  ipcMain.handle('activate-license', async (_, licenseKey: string) => {
+    return licenseService.activateLicense(licenseKey);
+  });
+
+  ipcMain.handle('deactivate-license', () => {
+    licenseService.deactivateLicense();
+    return { success: true };
+  });
+
+  ipcMain.handle('check-feature', (_, feature: string) => {
+    return licenseService.hasFeature(feature);
+  });
+
+  ipcMain.handle('is-pro', () => {
+    return licenseService.isPro();
+  });
+
+  ipcMain.handle('get-free-limits', () => {
+    return licenseService.getFreeLimits();
+  });
+
+  ipcMain.handle('check-limit', (_, type: 'history' | 'templates' | 'pipelines', count: number) => {
+    return licenseService.isLimitReached(type, count);
+  });
 }
 
 app.whenReady().then(() => {
   // Initialize services
+  licenseService = new LicenseService(store);
   clipboardManager = new ClipboardManager(store);
   aiService = new AIService(store);
   syncService = new SyncService(store, clipboardManager);
+
+  // Initialize pipeline service with AI processor
+  pipelineService = new PipelineService(async (text: string, action: string, config: any) => {
+    switch (action) {
+      case 'translate':
+        return aiService.translate(text, config.targetLang || 'en');
+      case 'rewrite':
+        return aiService.rewrite(text, config.style || 'formal');
+      case 'summarize':
+        return aiService.summarize(text);
+      case 'format':
+        if (config.type === 'code') return aiService.formatCode(text, config.language);
+        if (config.type === 'json') return aiService.formatJSON(text);
+        return text;
+      default:
+        return text;
+    }
+  });
+
+  // Load saved pipelines from store
+  const savedPipelines = store.get('pipelines', []) as Pipeline[];
+  savedPipelines.forEach(p => pipelineService.addPipeline(p));
+
+  // Initialize automation engine
+  automationEngine = new AutomationRuleEngine();
+
+  // Load saved automation rules from store
+  const savedRules = store.get('automationRules', []) as AutomationRule[];
+  savedRules.forEach(r => automationEngine.addRule(r));
+
+  // Register AI action handlers for automation
+  automationEngine.registerActionHandler('translate', async (config, ctx) => {
+    const result = await aiService.translate(ctx.content, config.targetLang || 'en');
+    return { type: 'translate', content: result };
+  });
+
+  automationEngine.registerActionHandler('rewrite', async (config, ctx) => {
+    const result = await aiService.rewrite(ctx.content, config.style || 'formal');
+    return { type: 'rewrite', content: result };
+  });
+
+  // Initialize app integration service
+  appIntegrationService = new AppIntegrationService();
+
+  // Initialize smart category service
+  smartCategoryService = new SmartCategoryService();
+
+  // Initialize multi-clipboard service
+  multiClipboardService = new MultiClipboardService();
+
+  // Initialize chain paste service
+  chainPasteService = new ChainPasteService();
+
+  // Load saved chains from store
+  const savedChains = store.get('chains', []) as any[];
+  chainPasteService.importChains(savedChains);
+
+  // Load saved integrations config from store
+  const savedIntegrations = store.get('integrations', {}) as IntegrationConfig;
+  appIntegrationService.setIntegrationConfig(savedIntegrations);
+
+  // Load saved webhooks from store
+  const savedWebhooks = store.get('webhooks', []) as WebhookConfig[];
+  savedWebhooks.forEach(w => appIntegrationService.addWebhook(w));
 
   createWindow();
   createTray();
@@ -292,6 +652,10 @@ app.whenReady().then(() => {
 
   // Start clipboard monitoring
   clipboardManager.startMonitoring();
+
+  // Start API server for web access
+  apiServer = new APIServer(clipboardManager, store);
+  apiServer.start();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -309,4 +673,5 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   clipboardManager.stopMonitoring();
+  apiServer.stop();
 });

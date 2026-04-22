@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Languages, Wand2, FileText, CheckCircle, Code, Sparkles, Tag, Type, Loader2, Copy } from 'lucide-react';
+import { X, Languages, Wand2, FileText, CheckCircle, Code, Sparkles, Tag, Type, Loader2, Copy, PenLine, List } from 'lucide-react';
 import { useStore, ClipboardItem } from '../store';
 
 interface AIPanelProps {
@@ -7,7 +7,7 @@ interface AIPanelProps {
   onClose: () => void;
 }
 
-type AIAction = 'translate' | 'rewrite' | 'summarize' | 'grammar' | 'explain' | 'optimize' | 'expand' | 'keywords' | 'style' | 'format';
+type AIAction = 'translate' | 'rewrite' | 'summarize' | 'grammar' | 'explain' | 'optimize' | 'expand' | 'keywords' | 'style' | 'format' | 'continue' | 'expandBullets';
 
 export function AIPanel({ itemId, onClose }: AIPanelProps) {
   const { history, copyToClipboard, addToast } = useStore();
@@ -18,6 +18,7 @@ export function AIPanel({ itemId, onClose }: AIPanelProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [selectedLang, setSelectedLang] = useState('en');
   const [selectedStyle, setSelectedStyle] = useState('formal');
+  const [continueLength, setContinueLength] = useState<'short' | 'medium' | 'long'>('medium');
 
   if (!item) return null;
 
@@ -32,6 +33,8 @@ export function AIPanel({ itemId, onClose }: AIPanelProps) {
     { id: 'keywords' as AIAction, icon: Tag, label: 'Keywords', color: 'indigo' },
     { id: 'style' as AIAction, icon: Wand2, label: 'Style Convert', color: 'rose' },
     { id: 'format' as AIAction, icon: Code, label: 'Format', color: 'teal' },
+    { id: 'continue' as AIAction, icon: PenLine, label: 'Continue Writing', color: 'emerald' },
+    { id: 'expandBullets' as AIAction, icon: List, label: 'Expand Bullets', color: 'amber' },
   ];
 
   const languages = [
@@ -91,6 +94,12 @@ export function AIPanel({ itemId, onClose }: AIPanelProps) {
           break;
         case 'format':
           response = await window.electronAPI?.aiFormatConvert(item.content, 'auto', 'formatted') || '';
+          break;
+        case 'continue':
+          response = await window.electronAPI?.aiContinueWriting(item.content, continueLength) || '';
+          break;
+        case 'expandBullets':
+          response = await window.electronAPI?.aiExpandBulletPoints(item.content) || '';
           break;
       }
       setResult(response);
@@ -154,6 +163,27 @@ export function AIPanel({ itemId, onClose }: AIPanelProps) {
               <option key={style.id} value={style.id}>{style.name}</option>
             ))}
           </select>
+        </div>
+      )}
+
+      {(activeAction === 'continue' || !activeAction) && (
+        <div className="p-3 border-b border-gray-200 dark:border-gray-700">
+          <label className="text-xs text-gray-500 block mb-1">Continue Length:</label>
+          <div className="flex gap-2">
+            {(['short', 'medium', 'long'] as const).map(len => (
+              <button
+                key={len}
+                onClick={() => setContinueLength(len)}
+                className={`flex-1 px-2 py-1.5 text-xs rounded border transition-colors ${
+                  continueLength === len
+                    ? 'bg-primary-100 dark:bg-primary-900 border-primary-300 dark:border-primary-700 text-primary-700 dark:text-primary-300'
+                    : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-primary-300'
+                }`}
+              >
+                {len === 'short' ? '1-2 sentences' : len === 'medium' ? '1-2 paragraphs' : '3-4 paragraphs'}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from './store';
+import { useLicenseStore } from './hooks/useLicense';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { ClipboardList } from './components/ClipboardList';
@@ -11,18 +12,24 @@ import { Toaster } from './components/Toaster';
 import { PipelinePanel } from './components/PipelinePanel';
 import { AnalyticsPanel } from './components/AnalyticsPanel';
 import { SecurityPanel } from './components/SecurityPanel';
+import { AutomationRulesPanel } from './components/AutomationRulesPanel';
+import { IntegrationsPanel } from './components/IntegrationsPanel';
+import { UpgradeModal } from './components/UpgradeModal';
+import { ProFeature, UpgradePrompt } from './components/ProFeature';
 
-type Page = 'history' | 'favorites' | 'templates' | 'pipelines' | 'analytics' | 'security' | 'settings';
+type Page = 'history' | 'favorites' | 'templates' | 'pipelines' | 'automation' | 'integrations' | 'analytics' | 'security' | 'settings';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>('history');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [showAIPanel, setShowAIPanel] = useState(false);
   const { loadHistory, loadSettings, theme } = useStore();
+  const { loadLicense, hasFeature } = useLicenseStore();
 
   useEffect(() => {
     loadHistory();
     loadSettings();
+    loadLicense();
 
     // Listen for navigation events from main process
     window.electronAPI?.onNavigate((page: string) => {
@@ -71,9 +78,45 @@ export default function App() {
       case 'templates':
         return <TemplatePanel />;
       case 'pipelines':
-        return <PipelinePanel />;
+        return (
+          <ProFeature
+            feature="pipelines"
+            fallback={<UpgradePrompt feature="pipelines" />}
+            showLockIcon={false}
+          >
+            <PipelinePanel />
+          </ProFeature>
+        );
+      case 'automation':
+        return (
+          <ProFeature
+            feature="automation"
+            fallback={<UpgradePrompt feature="automation" />}
+            showLockIcon={false}
+          >
+            <AutomationRulesPanel />
+          </ProFeature>
+        );
+      case 'integrations':
+        return (
+          <ProFeature
+            feature="integrations"
+            fallback={<UpgradePrompt feature="integrations" />}
+            showLockIcon={false}
+          >
+            <IntegrationsPanel />
+          </ProFeature>
+        );
       case 'analytics':
-        return <AnalyticsPanel />;
+        return (
+          <ProFeature
+            feature="analytics"
+            fallback={<UpgradePrompt feature="analytics" />}
+            showLockIcon={false}
+          >
+            <AnalyticsPanel />
+          </ProFeature>
+        );
       case 'security':
         return <SecurityPanel />;
       case 'settings':
@@ -93,6 +136,7 @@ export default function App() {
         </main>
       </div>
       <Toaster />
+      <UpgradeModal />
     </div>
   );
 }
